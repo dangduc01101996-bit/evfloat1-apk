@@ -1,50 +1,52 @@
-name: Build EVFloat APK
+name: Build EV Float APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["**"]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Prepare Android SDK
+      - name: Extract EV Float project
+        shell: bash
         run: |
-          export ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
-          export ANDROID_HOME=$ANDROID_SDK_ROOT
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-          if [ ! -d "$ANDROID_SDK_ROOT/cmdline-tools/latest" ]; then
-            curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-            mv /tmp/cmdtools/cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          ZIP_FILE="$(find . -maxdepth 2 -type f -iname 'EVFloat_AndroidStudio_0_1.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Cannot find EVFloat_AndroidStudio_0_1.zip in the repository."
+            exit 1
           fi
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null || true
+          mkdir -p _evfloat_source
+          unzip -q "$ZIP_FILE" -d _evfloat_source
+          PROJECT_DIR="$(find _evfloat_source -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "settings.gradle.kts was not found inside the ZIP."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build Debug APK
-        env:
-          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-          ANDROID_HOME: /usr/local/lib/android/sdk
-          ORG_GRADLE_PROJECT_org_gradle_jvmargs: "-Xmx3g"
-          JAVA_TOOL_OPTIONS: "-Dorg.gradle.java.installations.auto-download=false"
-        run: |
-          gradle assembleDebug --no-daemon --stacktrace
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: EVFloat-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: EVFloat-debug-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
